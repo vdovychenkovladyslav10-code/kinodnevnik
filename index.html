@@ -31,6 +31,10 @@ h3{font-size:21px;text-transform:uppercase}
 .add{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));white-space:nowrap;padding:14px 26px;box-shadow:0 6px 18px #5a462055}
 .empty{text-align:center;color:var(--mute);padding:48px 16px}
 label{font-size:14px;color:var(--mute)}
+.hit{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border-radius:12px;padding:8px;margin-bottom:8px}
+.hit img,.hit i{width:44px;height:66px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}
+#found{margin-bottom:12px}
+small{display:block;color:var(--mute);font-size:12px}
 </style>
 </head>
 <body>
@@ -39,6 +43,7 @@ label{font-size:14px;color:var(--mute)}
 <script>
 const tg = window.Telegram?.WebApp;
 const cloud = tg?.initData && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null;
+const TMDB_KEY = ''; // вставьте сюда API Key с themoviedb.org
 const TAGS = ['До мурашек ❤️','Хочется пересмотреть ✨','Душевный вечер','Смешно 😄','Поплакали 🥲','Заставил задуматься 🤔','Не зашло 😕'];
 const app = document.getElementById('app');
 let items = [], filter = 'all', query = '';
@@ -116,6 +121,8 @@ function form(x) {
   tg?.BackButton?.show();
   scrollTo(0, 0);
   app.innerHTML = `<form><h2>${isNew ? 'Новое воспоминание' : 'Изменить запись'}</h2>
+  <label>Поиск фильма<input id="find" type="search" placeholder="Начните вводить название" autocomplete="off" enterkeyhint="search"></label>
+  <div id="found" aria-live="polite"></div>
   <label>Фильм<input name="title" required maxlength="120" value="${esc(x.title)}"></label>
   <label>Когда смотрели<input name="date" type="date" required value="${x.date}"></label>
   <label>Где и с кем<input name="where" maxlength="80" placeholder="Дома с Аней" value="${esc(x.where)}"></label>
@@ -123,8 +130,10 @@ function form(x) {
   <div class="row">${TAGS.map(t => `<button type="button" data-a="tag" class="${x.tags.includes(t) ? 'on' : ''}">${t}</button>`).join('')}</div>
   <p></p><label>Впечатления<textarea name="text" rows="6" maxlength="2500">${esc(x.text)}</textarea></label>
   <div class="row"><button class="on">Сохранить</button><button type="button" data-a="back">Отмена</button>
-  ${isNew ? '' : '<button type="button" data-a="del">Удалить</button>'}</div></form>`;
+  ${isNew ? '' : '<button type="button" data-a="del">Удалить</button>'}</div>
+  <p></p><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></form>`;
   const f = app.querySelector('form');
+  setupSearch(f);
   f.onsubmit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(f));
@@ -139,6 +148,47 @@ function form(x) {
       if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно удалить?'; return; }
       if (await save(x, true)) home();
     }
+  };
+}
+
+function setupSearch(f) {
+  const input = f.querySelector('#find'), box = f.querySelector('#found');
+  let timer, request, results = [];
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } };
+  input.oninput = () => {
+    clearTimeout(timer);
+    request?.abort();
+    box.textContent = '';
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    if (!TMDB_KEY) return void (box.textContent = 'Поиск не настроен: добавьте ключ TMDB в код.');
+    timer = setTimeout(async () => {
+      request = new AbortController();
+      const {signal} = request;
+      box.textContent = 'Ищу…';
+      try {
+        const res = await fetch('https://api.themoviedb.org/3/search/movie?' +
+          new URLSearchParams({api_key: TMDB_KEY, query: q, language: 'ru-RU'}), {signal});
+        if (!res.ok) throw new Error(res.status);
+        results = (await res.json()).results.slice(0, 6);
+        if (signal.aborted) return;
+        box.innerHTML = results.map((m, i) => `<button type="button" class="hit" data-pick="${i}">
+          ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w92${m.poster_path}" alt="">` : '<i></i>'}
+          <span>${esc(m.title)}<small>${esc((m.release_date || '').slice(0, 4))}</small></span></button>`).join('')
+          || 'Ничего не нашлось. Название можно вписать вручную ниже.';
+      } catch (e) {
+        if (!signal.aborted) box.textContent = e.message === '401' ? 'TMDB не принял ключ. Проверьте его в коде.' : 'Поиск недоступен. Проверьте интернет и попробуйте ещё раз.';
+      }
+    }, 400);
+  };
+  box.onclick = e => {
+    const b = e.target.closest('[data-pick]');
+    if (!b) return;
+    const m = results[b.dataset.pick];
+    f.elements.title.value = m.title.slice(0, 120);
+    f.elements.poster.value = m.poster_path ? 'https://image.tmdb.org/t/p/w780' + m.poster_path : '';
+    input.value = '';
+    box.textContent = 'Выбрано: ' + m.title;
   };
 }
 
