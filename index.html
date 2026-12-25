@@ -15,7 +15,7 @@ h2{font-size:18px;margin:8px 0 12px}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:var(--chip);border-radius:20px;padding:8px 14px}
 button.on{background:var(--gold);color:#fff}
-input,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px;margin:4px 0 12px}
+input,textarea{display:block;width:100%;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px;margin:4px 0 12px}
 .row{display:flex;flex-wrap:wrap;gap:8px}
 .card{background:var(--card);border-radius:18px;overflow:hidden;margin:14px 0;box-shadow:0 5px 16px #5a46201c}
 .cover{position:relative;aspect-ratio:16/10;background:linear-gradient(150deg,#d9ccb4,#8f7b5d);display:grid;place-items:center;font-size:52px}
@@ -34,6 +34,7 @@ label{font-size:14px;color:var(--mute)}
 .hit{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border-radius:12px;padding:8px;margin-bottom:8px}
 .hit img,.hit i{width:44px;height:66px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}
 #found{margin-bottom:12px}
+input[type=date]{-webkit-appearance:none;appearance:none;min-height:48px;text-align:left}
 small{display:block;color:var(--mute);font-size:12px}
 </style>
 </head>
