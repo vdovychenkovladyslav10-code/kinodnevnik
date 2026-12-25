@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>КиноДневник</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -58,6 +58,9 @@ small{display:block;color:var(--mute);font-size:12px}
 .mini img{width:64px;height:96px;object-fit:cover;border-radius:8px;flex:none}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){.info{animation:none}}
+html,body{overflow-x:hidden;touch-action:pan-y}
+.mini>div{flex:1;min-width:0}
+.open{display:block;width:100%;margin-top:12px}
 </style>
 </head>
 <body>
@@ -151,7 +154,7 @@ function calendar() {
       ${x.poster ? `<img src="${esc(x.poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}
       <div><b>${esc(x.title)}</b><p class="meta">${esc(x.where)}</p>
       <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-      <p></p><button data-a="edit" data-id="${x.id}">Открыть запись</button></div></div>`).join('');
+      <button class="open" data-a="edit" data-id="${x.id}">Открыть запись</button></div></div>`).join('');
     if (picked <= now) info += `<p class="stat"><button class="on" data-a="new" data-id="${picked}">＋ Добавить фильм за ${new Date(picked + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</button></p>`;
   }
 
