@@ -41,6 +41,23 @@ label{font-size:14px;color:var(--mute)}
 #found{margin-bottom:12px}
 input[type=date]{-webkit-appearance:none;appearance:none;min-height:48px;text-align:left}
 small{display:block;color:var(--mute);font-size:12px}
+[hidden]{display:none!important}
+.tabs{gap:6px;flex-wrap:nowrap}
+.tabs button{flex:auto;padding:8px 4px;font-size:14px}
+.month{display:flex;justify-content:space-between;align-items:center;margin:16px 0 10px;font-size:20px;text-transform:capitalize}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.grid small{padding-bottom:2px}
+.grid button{position:relative;aspect-ratio:3/4;padding:0;border-radius:10px;background:none;color:var(--mute);border:2px solid transparent}
+.grid button.today{border-color:var(--gold)}
+.grid button.sel{background:var(--chip);box-shadow:0 0 0 2px var(--ink)}
+.grid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:8px}
+.grid i{position:absolute;right:-3px;top:-3px;background:var(--gold);color:#fff;font:600 11px/16px system-ui;width:16px;border-radius:50%}
+.stat{text-align:center;color:var(--mute);font-size:14px;margin:14px 0}
+.info{animation:in .2s ease}
+.mini{display:flex;gap:12px;padding:12px;overflow-wrap:anywhere}
+.mini img{width:64px;height:96px;object-fit:cover;border-radius:8px;flex:none}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.info{animation:none}}
 </style>
 </head>
 <body>
@@ -52,7 +69,8 @@ const cloud = tg?.initData && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : nul
 const TMDB_KEY = '3dea3bd097eaa452851b5b7d1d8bdbbc';
 const TAGS = ['До мурашек ❤️','Хочется пересмотреть ✨','Душевный вечер','Смешно 😄','Поплакали 🥲','Заставил задуматься 🤔','Не зашло 😕'];
 const app = document.getElementById('app');
-let items = [], filter = 'all', query = '';
+function today0() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); }
+let items = [], filter = 'all', query = '', month = today0(), picked = null;
 
 tg?.ready(); tg?.expand();
 try { tg?.setHeaderColor('#f4efe6'); tg?.setBackgroundColor('#f4efe6'); } catch(e) {}
@@ -101,7 +119,54 @@ function card(x) {
   </div></div></article>`;
 }
 
+const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const MONTHS_IN = ['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
+
+function calendar() {
+  const y = month.getFullYear(), m = month.getMonth();
+  const prefix = iso(y, m, 1).slice(0, 8);
+  const seen = items.filter(x => x.date.startsWith(prefix)).sort((a, b) => a.id - b.id);
+  const shift = (month.getDay() + 6) % 7;
+  const total = new Date(y, m + 1, 0).getDate();
+  const now = today();
+  let cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<small>${d}</small>`).join('') + '<span></span>'.repeat(shift);
+  for (let d = 1; d <= total; d++) {
+    const date = iso(y, m, d);
+    const films = seen.filter(x => x.date === date);
+    const poster = films.find(x => x.poster)?.poster;
+    cells += `<button data-a="day" data-id="${date}" class="${date === now ? 'today' : ''} ${date === picked ? 'sel' : ''}" aria-label="${day(date)}, фильмов: ${films.length}">
+      ${films.length && !poster ? '🎬' : d}${poster ? `<img src="${esc(poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}${films.length > 1 ? `<i>${films.length}</i>` : ''}</button>`;
+  }
+
+  const n = seen.length;
+  const word = n % 10 === 1 && n % 100 !== 11 ? 'фильм' : [2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100) ? 'фильма' : 'фильмов';
+  const places = {};
+  seen.forEach(x => x.where && (places[x.where.trim()] = (places[x.where.trim()] || 0) + 1));
+  const top = Object.entries(places).sort((a, b) => b[1] - a[1])[0];
+  const stat = n ? `В ${MONTHS_IN[m]}: ${n} ${word}${top ? ' • Чаще всего: ' + esc(top[0]) : ''}` : `В ${MONTHS_IN[m]} пока нет фильмов`;
+
+  let info = '';
+  if (picked) {
+    info = seen.filter(x => x.date === picked).map(x => `<div class="card mini">
+      ${x.poster ? `<img src="${esc(x.poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}
+      <div><b>${esc(x.title)}</b><p class="meta">${esc(x.where)}</p>
+      <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+      <p></p><button data-a="edit" data-id="${x.id}">Открыть запись</button></div></div>`).join('');
+    if (picked <= now) info += `<p class="stat"><button class="on" data-a="new" data-id="${picked}">＋ Добавить фильм за ${new Date(picked + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</button></p>`;
+  }
+
+  document.getElementById('list').innerHTML = `<div class="month">
+    <button data-a="shift" data-id="-1" aria-label="Предыдущий месяц">‹</button>
+    <b>${month.toLocaleDateString('ru-RU', {month:'long'})} ${y}</b>
+    <button data-a="shift" data-id="1" aria-label="Следующий месяц">›</button></div>
+    <div class="grid">${cells}</div><p class="stat">${stat}</p>${info ? `<div class="info">${info}</div>` : ''}`;
+}
+
 function list() {
+  const cal = filter === 'cal';
+  document.getElementById('q').hidden = cal;
+  app.querySelector('.add').hidden = cal;
+  if (cal) return calendar();
   const shown = items.filter(x => (filter === 'all' || x[filter]) && x.title.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   document.getElementById('list').innerHTML = shown.map(card).join('') ||
@@ -115,15 +180,15 @@ function home() {
   app.innerHTML = `<h2>Мои воспоминания</h2>
   ${old ? `<div class="card memory" data-a="edit" data-id="${old.id}"><b>${t.slice(0,4) - old.date.slice(0,4) === 1 ? 'Воспоминание года назад' : 'В этот день'}:</b><p class="meta">${esc(old.title)} • ${day(old.date)}</p></div>` : ''}
   <input id="q" type="search" placeholder="Найти фильм" value="${esc(query)}">
-  <div class="row">${[['all','Все'],['fav','Любимые'],['mark','Закладки']].map(([k,n]) => `<button data-a="filter" data-id="${k}" class="${filter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+  <div class="row tabs">${[['all','Все'],['fav','Любимые'],['mark','Закладки'],['cal','Календарь']].map(([k,n]) => `<button data-a="filter" data-id="${k}" class="${filter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
   <div id="list"></div><button class="add on" data-a="new">＋ Добавить фильм</button>`;
   document.getElementById('q').oninput = e => { query = e.target.value; list(); };
   list();
 }
 
-function form(x) {
+function form(x, date) {
   const isNew = !x;
-  x = x || {id: Date.now(), title:'', date: today(), where:'', poster:'', tags:[], text:''};
+  x = x || {id: Date.now(), title:'', date: date || today(), where:'', poster:'', tags:[], text:''};
   tg?.BackButton?.show();
   scrollTo(0, 0);
   app.innerHTML = `<form><h2>${isNew ? 'Новое воспоминание' : 'Изменить запись'}</h2>
@@ -145,7 +210,11 @@ function form(x) {
     const data = Object.fromEntries(new FormData(f));
     if (!data.title.trim()) return toast('Введите название фильма');
     const tags = [...f.querySelectorAll('[data-a=tag].on')].map(b => b.textContent);
-    if (await save({...x, ...data, title: data.title.trim(), tags})) home();
+    if (await save({...x, ...data, title: data.title.trim(), tags})) {
+      picked = data.date;
+      month = new Date(data.date.slice(0, 7) + '-01T00:00');
+      home();
+    }
   };
   f.onclick = async e => {
     const b = e.target.closest('button');
@@ -203,7 +272,9 @@ app.addEventListener('click', async e => {
   if (!el) return;
   const {a, id} = el.dataset;
   const x = items.find(i => i.id == id);
-  if (a === 'new') form();
+  if (a === 'new') form(null, id);
+  if (a === 'day') { picked = id; calendar(); }
+  if (a === 'shift') { month = new Date(month.getFullYear(), month.getMonth() + Number(id), 1); picked = null; calendar(); }
   if (a === 'edit') form(x);
   if (a === 'back') home();
   if (a === 'filter' && filter !== id) {
