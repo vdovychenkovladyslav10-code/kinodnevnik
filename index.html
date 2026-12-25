@@ -19,7 +19,12 @@ input,textarea{display:block;width:100%;min-width:0;background:var(--card);borde
 .row{display:flex;flex-wrap:wrap;gap:8px}
 .card{background:var(--card);border-radius:18px;overflow:hidden;margin:14px 0;box-shadow:0 5px 16px #5a46201c}
 .cover{position:relative;aspect-ratio:16/10;background:linear-gradient(150deg,#d9ccb4,#8f7b5d);display:grid;place-items:center;font-size:52px}
-.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cover{overflow:hidden}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cover img.back{object-fit:cover;filter:blur(22px) brightness(.8);transform:scale(1.2)}
+#list{transition:opacity .16s ease}
+button{transition:background-color .2s,color .2s}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .mark{position:absolute;top:0;right:18px;width:36px;height:50px;background:var(--gold);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}
 .body{padding:16px;overflow-wrap:anywhere}
 h3{font-size:21px;text-transform:uppercase}
@@ -84,14 +89,14 @@ const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOff
 
 function card(x) {
   return `<article class="card" id="c${x.id}">
-  <div class="cover">🎬${x.poster ? `<img src="${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${x.mark ? '<span class="mark"></span>' : ''}</div>
+  <div class="cover">🎬${x.poster ? `<img class="back" src="${esc(x.poster)}" alt="" onerror="this.remove()"><img src="${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${x.mark ? '<span class="mark"></span>' : ''}</div>
   <div class="body"><h3>${esc(x.title)}</h3>
   <p class="meta">${day(x.date)}${x.where ? ' • ' + esc(x.where) : ''}</p>
   <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
   <p class="text">${esc(x.text)}</p>
   <div class="row act">
     <button data-a="fav" data-id="${x.id}" class="${x.fav ? 'on' : ''}" aria-label="В любимые">♥</button>
-    <button data-a="mark" data-id="${x.id}" class="${x.mark ? 'on' : ''}" aria-label="В закладки">🔖</button>
+    <button data-a="mark" data-id="${x.id}" class="${x.mark ? 'on' : ''}" aria-label="В закладки"><svg width="14" height="16" viewBox="0 0 14 16" fill="currentColor" style="vertical-align:-2px"><path d="M1 0h12v16l-6-4-6 4z"/></svg></button>
     <button data-a="edit" data-id="${x.id}">Изменить</button>
   </div></div></article>`;
 }
@@ -201,7 +206,13 @@ app.addEventListener('click', async e => {
   if (a === 'new') form();
   if (a === 'edit') form(x);
   if (a === 'back') home();
-  if (a === 'filter') { filter = id; home(); }
+  if (a === 'filter' && filter !== id) {
+    filter = id;
+    app.querySelectorAll('[data-a=filter]').forEach(b => b.classList.toggle('on', b === el));
+    const l = document.getElementById('list');
+    l.style.opacity = 0;
+    setTimeout(() => { if (l.isConnected) { list(); l.style.opacity = 1; } }, 160);
+  }
   if ((a === 'fav' || a === 'mark') && await save({...x, [a]: !x[a]})) list();
 });
 
