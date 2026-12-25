@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>КиноДневник</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#f4efe6;--card:#fcf9f3;--ink:#2a241d;--mute:#827768;--gold:#a98655;--chip:#eee6d8;--line:#ded4c3}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,Roboto,sans-serif;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+main,header{max-width:520px;margin:auto;padding:0 16px}
+header{padding-top:16px;padding-bottom:12px;font-size:22px;font-weight:700}
+h2{font-size:18px;margin:8px 0 12px}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:var(--chip);border-radius:20px;padding:8px 14px}
+button.on{background:var(--gold);color:#fff}
+input,textarea{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px;margin:4px 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.card{background:var(--card);border-radius:18px;overflow:hidden;margin:14px 0;box-shadow:0 5px 16px #5a46201c}
+.cover{position:relative;aspect-ratio:16/10;background:linear-gradient(150deg,#d9ccb4,#8f7b5d);display:grid;place-items:center;font-size:52px}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mark{position:absolute;top:0;right:18px;width:36px;height:50px;background:var(--gold);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}
+.body{padding:16px;overflow-wrap:anywhere}
+h3{font-size:21px;text-transform:uppercase}
+.meta{color:var(--mute);font-size:14px;margin-bottom:10px}
+.tag{background:var(--chip);border-radius:20px;padding:5px 11px;font-size:13px}
+.text{margin-top:12px;white-space:pre-wrap}
+.act{justify-content:flex-end;margin-top:12px}
+.memory{padding:16px;cursor:pointer}
+.add{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));white-space:nowrap;padding:14px 26px;box-shadow:0 6px 18px #5a462055}
+.empty{text-align:center;color:var(--mute);padding:48px 16px}
+label{font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>📖 КиноДневник</header>
+<main id="app"><p class="empty">Открываю дневник…</p></main>
+<script>
+const tg = window.Telegram?.WebApp;
+const cloud = tg?.initData && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null;
+const TAGS = ['До мурашек ❤️','Хочется пересмотреть ✨','Душевный вечер','Смешно 😄','Поплакали 🥲','Заставил задуматься 🤔','Не зашло 😕'];
+const app = document.getElementById('app');
+let items = [], filter = 'all', query = '';
+
+tg?.ready(); tg?.expand();
+try { tg?.setHeaderColor('#f4efe6'); tg?.setBackgroundColor('#f4efe6'); } catch(e) {}
+tg?.BackButton?.onClick(() => home());
+
+const call = (fn, ...a) => new Promise((ok, no) => cloud[fn](...a, (err, res) => err ? no(err) : ok(res)));
+const local = () => { try { return JSON.parse(localStorage.getItem('kino') || '[]'); } catch(e) { return []; } };
+
+async function load() {
+  if (!cloud) return local();
+  const keys = (await call('getKeys')).filter(k => k.startsWith('e_'));
+  const out = [];
+  for (let i = 0; i < keys.length; i += 50) {
+    const part = await call('getItems', keys.slice(i, i + 50));
+    Object.values(part).forEach(v => v && out.push(JSON.parse(v)));
+  }
+  return out;
+}
+async function save(item, remove) {
+  const next = items.filter(x => x.id !== item.id);
+  if (!remove) next.push(item);
+  try {
+    if (cloud) await call(remove ? 'removeItem' : 'setItem', ...(remove ? ['e_' + item.id] : ['e_' + item.id, JSON.stringify(item)]));
+    else localStorage.setItem('kino', JSON.stringify(next));
+    items = next;
+    return true;
+  } catch(e) { toast('Не удалось сохранить. Попробуйте ещё раз.'); return false; }
+}
+function toast(text) { tg?.initData && tg.isVersionAtLeast('6.2') ? tg.showAlert(text) : document.querySelector('header').textContent = text; }
+
+const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const day = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+
+function card(x) {
+  return `<article class="card" id="c${x.id}">
+  <div class="cover">🎬${x.poster ? `<img src="${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${x.mark ? '<span class="mark"></span>' : ''}</div>
+  <div class="body"><h3>${esc(x.title)}</h3>
+  <p class="meta">${day(x.date)}${x.where ? ' • ' + esc(x.where) : ''}</p>
+  <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+  <p class="text">${esc(x.text)}</p>
+  <div class="row act">
+    <button data-a="fav" data-id="${x.id}" class="${x.fav ? 'on' : ''}" aria-label="В любимые">♥</button>
+    <button data-a="mark" data-id="${x.id}" class="${x.mark ? 'on' : ''}" aria-label="В закладки">🔖</button>
+    <button data-a="edit" data-id="${x.id}">Изменить</button>
+  </div></div></article>`;
+}
+
+function list() {
+  const shown = items.filter(x => (filter === 'all' || x[filter]) && x.title.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  document.getElementById('list').innerHTML = shown.map(card).join('') ||
+    `<p class="empty">${items.length ? 'Ничего не нашлось. Измените поиск или фильтр.' : 'Здесь будут ваши киновечера.<br>Добавьте первый фильм.'}</p>`;
+}
+
+function home() {
+  tg?.BackButton?.hide();
+  const t = today();
+  const old = items.filter(x => x.date.slice(5) === t.slice(5) && x.date < t.slice(0, 4)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  app.innerHTML = `<h2>Мои воспоминания</h2>
+  ${old ? `<div class="card memory" data-a="edit" data-id="${old.id}"><b>${t.slice(0,4) - old.date.slice(0,4) === 1 ? 'Воспоминание года назад' : 'В этот день'}:</b><p class="meta">${esc(old.title)} • ${day(old.date)}</p></div>` : ''}
+  <input id="q" type="search" placeholder="Найти фильм" value="${esc(query)}">
+  <div class="row">${[['all','Все'],['fav','Любимые'],['mark','Закладки']].map(([k,n]) => `<button data-a="filter" data-id="${k}" class="${filter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+  <div id="list"></div><button class="add on" data-a="new">＋ Добавить фильм</button>`;
+  document.getElementById('q').oninput = e => { query = e.target.value; list(); };
+  list();
+}
+
+function form(x) {
+  const isNew = !x;
+  x = x || {id: Date.now(), title:'', date: today(), where:'', poster:'', tags:[], text:''};
+  tg?.BackButton?.show();
+  scrollTo(0, 0);
+  app.innerHTML = `<form><h2>${isNew ? 'Новое воспоминание' : 'Изменить запись'}</h2>
+  <label>Фильм<input name="title" required maxlength="120" value="${esc(x.title)}"></label>
+  <label>Когда смотрели<input name="date" type="date" required value="${x.date}"></label>
+  <label>Где и с кем<input name="where" maxlength="80" placeholder="Дома с Аней" value="${esc(x.where)}"></label>
+  <label>Ссылка на постер<input name="poster" type="url" maxlength="500" placeholder="https://…" value="${esc(x.poster)}"></label>
+  <div class="row">${TAGS.map(t => `<button type="button" data-a="tag" class="${x.tags.includes(t) ? 'on' : ''}">${t}</button>`).join('')}</div>
+  <p></p><label>Впечатления<textarea name="text" rows="6" maxlength="2500">${esc(x.text)}</textarea></label>
+  <div class="row"><button class="on">Сохранить</button><button type="button" data-a="back">Отмена</button>
+  ${isNew ? '' : '<button type="button" data-a="del">Удалить</button>'}</div></form>`;
+  const f = app.querySelector('form');
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(f));
+    if (!data.title.trim()) return toast('Введите название фильма');
+    const tags = [...f.querySelectorAll('[data-a=tag].on')].map(b => b.textContent);
+    if (await save({...x, ...data, title: data.title.trim(), tags})) home();
+  };
+  f.onclick = async e => {
+    const b = e.target.closest('button');
+    if (b?.dataset.a === 'tag') b.classList.toggle('on');
+    if (b?.dataset.a === 'del') {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно удалить?'; return; }
+      if (await save(x, true)) home();
+    }
+  };
+}
+
+app.addEventListener('click', async e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  const {a, id} = el.dataset;
+  const x = items.find(i => i.id == id);
+  if (a === 'new') form();
+  if (a === 'edit') form(x);
+  if (a === 'back') home();
+  if (a === 'filter') { filter = id; home(); }
+  if ((a === 'fav' || a === 'mark') && await save({...x, [a]: !x[a]})) list();
+});
+
+load().then(r => { items = r; home(); })
+  .catch(() => app.innerHTML = '<p class="empty">Не удалось загрузить дневник. Закройте приложение и откройте снова.</p>');
+</script>
+</body>
+</html>
