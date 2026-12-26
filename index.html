@@ -61,6 +61,8 @@ small{display:block;color:var(--mute);font-size:12px}
 html,body{overflow-x:hidden;touch-action:pan-y}
 .mini>div{flex:1;min-width:0}
 .open{display:block;width:100%;margin-top:12px}
+.grid em{position:absolute;left:0;right:0;bottom:0;background:#2a241dcc;color:#fff;font:600 10px/14px system-ui;border-radius:0 0 8px 8px;z-index:1}
+.eps{display:flex;gap:8px}.eps label{flex:1}
 </style>
 </head>
 <body>
@@ -108,14 +110,23 @@ const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const day = d => new Date(d + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 
+const isTv = x => x.type === 'tv';
+const watched = (x, date) => isTv(x) ? x.log.some(r => r[0] === date) : x.date === date;
+const inMonth = (x, prefix) => isTv(x) ? x.log.some(r => r[0].startsWith(prefix)) : x.date.startsWith(prefix);
+const seenEps = x => Math.max(0, ...x.log.map(r => r[2]));
+const progress = x => `Сезон ${x.season} • ${x.total ? seenEps(x) + ' из ' + x.total : 'серий: ' + seenEps(x)}`;
+const epsOn = (x, date) => x.log.filter(r => r[0] === date).map(r => r[1] === r[2] ? r[1] : r[1] + '–' + r[2]).join(', ');
+const plusButton = x => isTv(x) && (!x.total || seenEps(x) < x.total) ? `<button data-a="plus" data-id="${x.id}">+1 серия</button>` : '';
+
 function card(x) {
   return `<article class="card" id="c${x.id}">
   <div class="cover">🎬${x.poster ? `<img class="back" src="${esc(x.poster)}" alt="" onerror="this.remove()"><img src="${esc(x.poster)}" alt="" onerror="this.remove()">` : ''}${x.mark ? '<span class="mark"></span>' : ''}</div>
-  <div class="body"><h3>${esc(x.title)}</h3>
+  <div class="body"><h3>${esc(x.title)}</h3>${isTv(x) ? `<p><b>${progress(x)}</b></p>` : ''}
   <p class="meta">${day(x.date)}${x.where ? ' • ' + esc(x.where) : ''}</p>
   <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
   <p class="text">${esc(x.text)}</p>
   <div class="row act">
+    ${plusButton(x)}
     <button data-a="fav" data-id="${x.id}" class="${x.fav ? 'on' : ''}" aria-label="В любимые">♥</button>
     <button data-a="mark" data-id="${x.id}" class="${x.mark ? 'on' : ''}" aria-label="В закладки"><svg width="14" height="16" viewBox="0 0 14 16" fill="currentColor" style="vertical-align:-2px"><path d="M1 0h12v16l-6-4-6 4z"/></svg></button>
     <button data-a="edit" data-id="${x.id}">Изменить</button>
@@ -128,34 +139,37 @@ const MONTHS_IN = ['январе','феврале','марте','апреле','
 function calendar() {
   const y = month.getFullYear(), m = month.getMonth();
   const prefix = iso(y, m, 1).slice(0, 8);
-  const seen = items.filter(x => x.date.startsWith(prefix)).sort((a, b) => a.id - b.id);
+  const seen = items.filter(x => inMonth(x, prefix)).sort((a, b) => a.id - b.id);
   const shift = (month.getDay() + 6) % 7;
   const total = new Date(y, m + 1, 0).getDate();
   const now = today();
   let cells = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<small>${d}</small>`).join('') + '<span></span>'.repeat(shift);
   for (let d = 1; d <= total; d++) {
     const date = iso(y, m, d);
-    const films = seen.filter(x => x.date === date);
-    const poster = films.find(x => x.poster)?.poster;
-    cells += `<button data-a="day" data-id="${date}" class="${date === now ? 'today' : ''} ${date === picked ? 'sel' : ''}" aria-label="${day(date)}, фильмов: ${films.length}">
-      ${films.length && !poster ? '🎬' : d}${poster ? `<img src="${esc(poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}${films.length > 1 ? `<i>${films.length}</i>` : ''}</button>`;
+    const films = seen.filter(x => watched(x, date));
+    const tv = films.find(isTv);
+    const mark = tv ? tv.season + '×' + Math.max(...tv.log.filter(r => r[0] === date).map(r => r[2])) : '';
+    const poster = (tv?.poster ? tv : films.find(x => x.poster))?.poster;
+    cells += `<button data-a="day" data-id="${date}" class="${date === now ? 'today' : ''} ${date === picked ? 'sel' : ''}" aria-label="${day(date)}, записей: ${films.length}">
+      ${films.length && !poster ? '🎬' : d}${poster ? `<img src="${esc(poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}${films.length > 1 ? `<i>${films.length}</i>` : ''}${mark ? `<em>${mark}</em>` : ''}</button>`;
   }
 
-  const n = seen.length;
-  const word = n % 10 === 1 && n % 100 !== 11 ? 'фильм' : [2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100) ? 'фильма' : 'фильмов';
+  const plural = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : [2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100) ? b : c}`;
+  const n = seen.length, shows = seen.filter(isTv).length;
+  const counts = [n - shows && plural(n - shows, 'фильм', 'фильма', 'фильмов'), shows && plural(shows, 'сериал', 'сериала', 'сериалов')].filter(Boolean).join(', ');
   const places = {};
   seen.forEach(x => x.where && (places[x.where.trim()] = (places[x.where.trim()] || 0) + 1));
   const top = Object.entries(places).sort((a, b) => b[1] - a[1])[0];
-  const stat = n ? `В ${MONTHS_IN[m]}: ${n} ${word}${top ? ' • Чаще всего: ' + esc(top[0]) : ''}` : `В ${MONTHS_IN[m]} пока нет фильмов`;
+  const stat = n ? `В ${MONTHS_IN[m]}: ${counts}${top ? ' • Чаще всего: ' + esc(top[0]) : ''}` : `В ${MONTHS_IN[m]} пока нет записей`;
 
   let info = '';
   if (picked) {
-    info = seen.filter(x => x.date === picked).map(x => `<div class="card mini">
+    info = seen.filter(x => watched(x, picked)).map(x => `<div class="card mini">
       ${x.poster ? `<img src="${esc(x.poster.replace('/w780/', '/w185/'))}" alt="" onerror="this.remove()">` : ''}
-      <div><b>${esc(x.title)}</b><p class="meta">${esc(x.where)}</p>
+      <div><b>${esc(x.title)}</b>${isTv(x) ? `<p>Сезон ${x.season}, серии: ${epsOn(x, picked)}</p>` : ''}<p class="meta">${esc(x.where)}</p>
       <div class="row">${x.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
       <button class="open" data-a="edit" data-id="${x.id}">Открыть запись</button></div></div>`).join('');
-    if (picked <= now) info += `<p class="stat"><button class="on" data-a="new" data-id="${picked}">＋ Добавить фильм за ${new Date(picked + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</button></p>`;
+    if (picked <= now) info += `<p class="stat"><button class="on" data-a="new" data-id="${picked}">＋ Добавить за ${new Date(picked + 'T12:00').toLocaleDateString('ru-RU', {day:'numeric', month:'long'})}</button></p>`;
   }
 
   document.getElementById('list').innerHTML = `<div class="month">
@@ -184,7 +198,7 @@ function home() {
   ${old ? `<div class="card memory" data-a="edit" data-id="${old.id}"><b>${t.slice(0,4) - old.date.slice(0,4) === 1 ? 'Воспоминание года назад' : 'В этот день'}:</b><p class="meta">${esc(old.title)} • ${day(old.date)}</p></div>` : ''}
   <input id="q" type="search" placeholder="Найти фильм" value="${esc(query)}">
   <div class="row tabs">${[['all','Все'],['fav','Любимые'],['mark','Закладки'],['cal','Календарь']].map(([k,n]) => `<button data-a="filter" data-id="${k}" class="${filter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-  <div id="list"></div><button class="add on" data-a="new">＋ Добавить фильм</button>`;
+  <div id="list"></div><button class="add on" data-a="new">＋ Добавить</button>`;
   document.getElementById('q').oninput = e => { query = e.target.value; list(); };
   list();
 }
@@ -193,11 +207,18 @@ function form(x, date) {
   const isNew = !x;
   x = x || {id: Date.now(), title:'', date: date || today(), where:'', poster:'', tags:[], text:''};
   tg?.BackButton?.show();
+  const last = isTv(x) ? x.log.find(r => r[0] === x.date) || x.log[x.log.length - 1] : null;
   scrollTo(0, 0);
   app.innerHTML = `<form><h2>${isNew ? 'Новое воспоминание' : 'Изменить запись'}</h2>
-  <label>Поиск фильма<input id="find" type="search" placeholder="Начните вводить название" autocomplete="off" enterkeyhint="search"></label>
+  <label>Поиск фильма или сериала<input id="find" type="search" placeholder="Начните вводить название" autocomplete="off" enterkeyhint="search"></label>
   <div id="found" aria-live="polite"></div>
-  <label>Фильм<input name="title" required maxlength="120" value="${esc(x.title)}"></label>
+  <input type="hidden" name="tvId" value="${x.tvId || ''}">
+  <div class="eps" id="eps" ${isTv(x) ? '' : 'hidden'}>
+    <label>Сезон<input name="season" type="number" inputmode="numeric" min="1" max="100" value="${x.season || 1}"></label>
+    <label>С серии<input name="from" type="number" inputmode="numeric" min="1" max="999" value="${last ? last[1] : 1}"></label>
+    <label>По серию<input name="to" type="number" inputmode="numeric" min="1" max="999" value="${last ? last[2] : ''}"></label>
+  </div>
+  <label>Название<input name="title" required maxlength="120" value="${esc(x.title)}"></label>
   <label>Когда смотрели<input name="date" type="date" required value="${x.date}"></label>
   <label>Где и с кем<input name="where" maxlength="80" placeholder="Дома с Аней" value="${esc(x.where)}"></label>
   <label>Ссылка на постер<input name="poster" type="url" maxlength="500" placeholder="https://…" value="${esc(x.poster)}"></label>
@@ -213,7 +234,29 @@ function form(x, date) {
     const data = Object.fromEntries(new FormData(f));
     if (!data.title.trim()) return toast('Введите название фильма');
     const tags = [...f.querySelectorAll('[data-a=tag].on')].map(b => b.textContent);
-    if (await save({...x, ...data, title: data.title.trim(), tags})) {
+    const {tvId, season, from, to, ...fields} = data;
+    let entry = {...x, ...fields, title: data.title.trim(), tags};
+    if (tvId) {
+      const s = Number(season) || 1, start = Number(from) || 1, end = Math.max(start, Number(to) || start);
+      const same = isNew && items.find(i => isTv(i) && i.tvId == tvId && i.season === s);
+      const base = same || x;
+      const log = [...(base.log || [])];
+      const record = [data.date, start, end];
+      const at = isNew ? -1 : log.indexOf(last);
+      if (at < 0) log.push(record); else log[at] = record;
+      let total = base.season === s && base.tvId == tvId ? base.total : 0;
+      if (!total && TMDB_KEY) {
+        try {
+          const res = await fetch(`https://api.themoviedb.org/3/tv/${tvId}/season/${s}?api_key=${TMDB_KEY}`);
+          if (res.ok) total = (await res.json()).episodes.length;
+        } catch (e) {}
+      }
+      if (same) entry = {...same, tags: [...new Set([...same.tags, ...tags])], text: [same.text, data.text].filter(Boolean).join('\n').slice(0, 2500), where: data.where || same.where};
+      entry = {...entry, type: 'tv', tvId: Number(tvId), season: s, total, log, date: log.map(r => r[0]).sort().pop()};
+    } else {
+      ['type','tvId','season','total','log'].forEach(k => delete entry[k]);
+    }
+    if (await save(entry)) {
       picked = data.date;
       month = new Date(data.date.slice(0, 7) + '-01T00:00');
       home();
@@ -245,14 +288,14 @@ function setupSearch(f) {
       const {signal} = request;
       box.textContent = 'Ищу…';
       try {
-        const res = await fetch('https://api.themoviedb.org/3/search/movie?' +
+        const res = await fetch('https://api.themoviedb.org/3/search/multi?' +
           new URLSearchParams({api_key: TMDB_KEY, query: q, language: 'ru-RU'}), {signal});
         if (!res.ok) throw new Error(res.status);
-        results = (await res.json()).results.slice(0, 6);
+        results = (await res.json()).results.filter(m => m.media_type === 'movie' || m.media_type === 'tv').slice(0, 6);
         if (signal.aborted) return;
         box.innerHTML = results.map((m, i) => `<button type="button" class="hit" data-pick="${i}">
           ${m.poster_path ? `<img src="https://image.tmdb.org/t/p/w92${m.poster_path}" alt="">` : '<i></i>'}
-          <span>${esc(m.title)}<small>${esc((m.release_date || '').slice(0, 4))}</small></span></button>`).join('')
+          <span>${esc(m.title || m.name)}<small>${m.media_type === 'tv' ? 'Сериал' : 'Фильм'} ${esc((m.release_date || m.first_air_date || '').slice(0, 4))}</small></span></button>`).join('')
           || 'Ничего не нашлось. Название можно вписать вручную ниже.';
       } catch (e) {
         if (!signal.aborted) box.textContent = e.message === '401' ? 'TMDB не принял ключ. Проверьте его в коде.' : 'Поиск недоступен. Проверьте интернет и попробуйте ещё раз.';
@@ -263,10 +306,13 @@ function setupSearch(f) {
     const b = e.target.closest('[data-pick]');
     if (!b) return;
     const m = results[b.dataset.pick];
-    f.elements.title.value = m.title.slice(0, 120);
+    const name = m.title || m.name;
+    f.elements.title.value = name.slice(0, 120);
+    f.elements.tvId.value = m.media_type === 'tv' ? m.id : '';
+    f.querySelector('#eps').hidden = m.media_type !== 'tv';
     f.elements.poster.value = m.poster_path ? 'https://image.tmdb.org/t/p/w780' + m.poster_path : '';
     input.value = '';
-    box.textContent = 'Выбрано: ' + m.title;
+    box.textContent = 'Выбрано: ' + name;
   };
 }
 
@@ -275,6 +321,14 @@ app.addEventListener('click', async e => {
   if (!el) return;
   const {a, id} = el.dataset;
   const x = items.find(i => i.id == id);
+  if (a === 'plus') {
+    el.disabled = true;
+    const next = seenEps(x) + 1, t = today();
+    const log = x.log.map(r => [...r]);
+    const rec = log.find(r => r[0] === t && r[2] === next - 1);
+    if (rec) rec[2] = next; else log.push([t, next, next]);
+    if (await save({...x, log, date: t})) list(); else el.disabled = false;
+  }
   if (a === 'new') form(null, id);
   if (a === 'day') { picked = id; calendar(); }
   if (a === 'shift') { month = new Date(month.getFullYear(), month.getMonth() + Number(id), 1); picked = null; calendar(); }
